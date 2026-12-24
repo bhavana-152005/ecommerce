@@ -1,0 +1,27 @@
+# Render blueprint: one free web service and one free database.
+# GEMINI_API_KEY, BREVO_API_KEY and MAIL_FROM are added by hand in the Render
+# dashboard, so they never appear in this repository.
+databases:
+  - name: bellevoix-db
+    plan: free
+    region: singapore
+    postgresMajorVersion: "17"
+    databaseName: bellevoix_db
+    user: bellevoix_db_user
+    ipAllowList: []
+
+services:
+  - type: web
+    name: bellevoix-couture
+    runtime: python
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: bellevoix-db
+          property: connectionString
