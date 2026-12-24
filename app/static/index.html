@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bellevoix Couture</title>
+<meta name="description" content="Indian artistry in modern Western couture. Shop gowns, lehengas and jewellery, ask Sol the stylist, and find the colours that suit you.">
+<meta name="theme-color" content="#2a173d">
+<meta property="og:title" content="Bellevoix Couture">
+<meta property="og:description" content="Where luxury meets minimalism.">
+<link rel="icon" href="/static/img/crest.png">
+<link rel="preload" href="/static/fonts/cinzel.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header id="top">
+  <a class="brand" href="/" aria-label="Bellevoix Couture home"><i class="crest"></i><b>Bellevoix</b></a>
+  <button class="burger" id="burger" aria-expanded="false" aria-controls="nav"><span class="lines"></span>Menu</button>
+  <nav id="nav">
+    <a href="/shop">Collection</a>
+    <a href="/colours">Find your colours</a>
+    <a href="/about">About</a>
+    <a href="/account" id="who">Sign in</a>
+    <a href="/bag" id="bag-link">Bag <span id="bag-count" hidden></span></a>
+  </nav>
+</header>
+<main id="main" tabindex="-1"></main>
+<footer>
+  <i class="logo" role="img" aria-label="Bellevoix Couture"></i>
+  <nav aria-label="Footer">
+    <a href="/shop">Collection</a><a href="/colours">Find your colours</a><a href="/about">About</a>
+    <a href="/privacy">Privacy policy</a><a href="/terms">Terms</a>
+  </nav>
+  <p>Bellevoix Couture is a portfolio demonstration. No payment is taken and nothing is shipped.</p>
+</footer>
+
+<button id="sol-open" aria-label="Ask Sol" aria-expanded="false" aria-controls="sol"><i class="sun"></i>Ask Sol</button>
+<section id="sol" aria-label="Sol, your stylist" hidden>
+  <div class="sol-head"><i class="sun"></i><div><b>Sol</b><small>Your Bellevoix stylist</small></div>
+    <button id="sol-voice" aria-pressed="true">Voice on</button><button id="sol-close" aria-label="Close chat">Close</button></div>
+  <div id="sol-log" role="log" aria-live="polite"></div>
+  <div id="sol-chips"></div>
+  <form id="sol-form">
+    <button type="button" id="sol-photo" aria-label="Share a photo for colour analysis" title="Share a photo for colour analysis">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg></button>
+    <input type="file" id="sol-file" accept="image/*" hidden>
+    <input id="sol-text" maxlength="500" autocomplete="off" placeholder="Tell Sol the occasion or a colour" aria-label="Message to Sol">
+    <button class="gold">Send</button>
+  </form>
+  <p id="sol-note"></p>
+</section>
+<div id="toast" role="status"></div>
+<script src="/static/stage.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
