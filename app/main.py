@@ -16,11 +16,11 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import colour, stylist
+from . import colour, mailer, stylist
 from .catalogue import PRODUCTS
 from .db import (BagItem, Base, Order, OrderItem, Product, SessionLocal, User,
                  Visit, engine, now)
@@ -309,8 +309,11 @@ class Checkout(BaseModel):
     recipient: str = Field(min_length=2, max_length=80)
     phone: str = Field(pattern=r"^\+?[0-9][0-9 \-]{8,16}$")
     address: str = Field(min_length=10, max_length=220)
+    landmark: str = Field("", max_length=80)
     city: str = Field(min_length=2, max_length=60)
+    state: str = Field(min_length=2, max_length=60)
     pincode: str = Field(pattern=r"^[1-9][0-9]{5}$")
+    delivery: Literal["standard", "express"] = "standard"
 
     @field_validator("*", mode="before")
     @classmethod
@@ -318,9 +321,12 @@ class Checkout(BaseModel):
         return value.strip() if isinstance(value, str) else value
 
 
+DELIVERY_FEES = {"standard": 0, "express": 499}
+
+
 def order_view(o: Order) -> dict:
     return {"id": o.id, "status": o.status, "total": o.total, "created_at": o.created_at.isoformat(),
-            "recipient": o.recipient, "address": o.address,
+            "recipient": o.recipient, "address": o.address, "delivery": o.delivery, "delivery_fee": o.delivery_fee,
             "items": [{"name": i.name, "size": i.size, "quantity": i.quantity,
                        "unit_price": i.unit_price} for i in o.items]}
 
@@ -332,9 +338,16 @@ def place_order(data: Checkout, db: Session = Depends(get_db), user: User = Depe
                             .order_by(BagItem.product_id)))
     if not items:
         raise HTTPException(400, "Your bag is empty.")
+    recent = db.scalar(select(func.count()).select_from(Order).where(
+        Order.user_id == user.id, Order.created_at > now() - timedelta(hours=1)))
+    if recent >= 10:
+        raise HTTPException(429, "That's a lot of orders for one hour. Please try again a little later.")
+    fee = DELIVERY_FEES[data.delivery]
+    place = [data.address, data.landmark, data.city, f"{data.state} {data.pincode}"]
     order = Order(id="BLV" + secrets.token_hex(4).upper(), user_id=user.id, status="Confirmed",
                   recipient=data.recipient, phone=data.phone,
-                  address=f"{data.address}, {data.city} {data.pincode}", total=0)
+                  address=", ".join(p for p in place if p),
+                  delivery=data.delivery, delivery_fee=fee, total=fee)
     for item in items:
         # The stock check and the change are one statement, so two people
         # cannot both buy the last piece.
@@ -355,7 +368,9 @@ def place_order(data: Checkout, db: Session = Depends(get_db), user: User = Depe
         db.rollback()
         raise HTTPException(409, "This bag has already been ordered.")
     db.commit()
-    return order_view(order)
+    # Only after the order is safely saved, so there is one email for each real order.
+    view = order_view(order)
+    return {**view, "email_sent": mailer.send_confirmation(user.email, view)}
 
 
 @app.get("/api/orders")

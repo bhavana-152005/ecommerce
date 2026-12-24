@@ -22,8 +22,8 @@
     <a href="/colours">Find your colours</a>
     <a href="/about">About</a>
     <a href="/account" id="who">Sign in</a>
-    <a href="/bag" id="bag-link">Bag <span id="bag-count" hidden></span></a>
   </nav>
+  <a href="/bag" id="bag-link" aria-label="Your bag, 0 items"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 8h14l1 13H4z"/><path d="M8.500 10V7a3.500 3.500 0 0 1 7 0v3"/></svg><span id="bag-count" aria-hidden="true">0</span></a>
 </header>
 <main id="main" tabindex="-1"></main>
 <footer>
@@ -50,6 +50,7 @@
   </form>
   <p id="sol-note"></p>
 </section>
+<dialog id="cart" aria-labelledby="cart-title"></dialog>
 <div id="toast" role="status"></div>
 <script src="/static/stage.js"></script>
 <script src="/static/app.js"></script>

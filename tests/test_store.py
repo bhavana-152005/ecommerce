@@ -13,7 +13,7 @@ from sqlalchemy import update
 from app import main
 from app.db import Product, SessionLocal, User
 
-ADDRESS = {"recipient": "Test Guest", "phone": "9876543210", "address": "12 Rose Garden Road", "city": "Hyderabad", "pincode": "500032"}
+ADDRESS = {"recipient": "Test Guest", "phone": "9876543210", "address": "12 Rose Garden Road", "city": "Hyderabad", "state": "Telangana", "pincode": "500032"}
 SAREE = {"product_id": "aubergine-silk-saree", "size": "Free Size"}
 
 
@@ -102,6 +102,67 @@ def test_order_uses_server_prices_and_reduces_stock(client):
     assert client.get("/api/bag").json()["count"] == 0
     assert client.post("/api/orders", json=ADDRESS).status_code == 400
     assert client.get("/api/orders").json()[0]["id"] == order["id"]
+
+
+def test_express_delivery_is_priced_by_the_server(client):
+    join(client)
+    client.post("/api/bag", json=SAREE)
+    order = client.post("/api/orders", json={**ADDRESS, "landmark": "Near the lake", "delivery": "express", "delivery_fee": 0}).json()
+    assert order["total"] == 46500 + 499 and "Near the lake, Hyderabad, Telangana 500032" in order["address"]
+    client.post("/api/bag", json=SAREE)
+    assert client.post("/api/orders", json={**ADDRESS, "delivery": "teleport"}).status_code == 422
+
+
+@pytest.fixture
+def post_office(monkeypatch):
+    monkeypatch.setenv("BREVO_API_KEY", "test-value")
+    monkeypatch.setenv("MAIL_FROM", "shop@example.com")
+    sent, status = [], [201]
+
+    def post(url, **kwargs):
+        sent.append(kwargs["json"])
+        return main.mailer.httpx.Response(status[0], request=main.mailer.httpx.Request("POST", url))
+    monkeypatch.setattr(main.mailer.httpx, "post", post)
+    return sent, status
+
+
+def test_one_email_lists_the_whole_order(client, post_office):
+    email = join(client)
+    client.post("/api/bag", json=SAREE)
+    client.post("/api/bag", json={"product_id": "ruby-siren-gown", "size": "M", "quantity": 2})
+    order = client.post("/api/orders", json={**ADDRESS, "recipient": "<b>Asha</b> Rao"}).json()
+    sent, _ = post_office
+    assert order["email_sent"] is True and len(sent) == 1
+    mail = sent[0]
+    assert mail["to"][0]["email"] == email and order["id"] in mail["subject"]
+    for words in ("Aubergine Silk Saree", "Ruby Siren Gown, M × 2", "₹1,69,500", "Thank you for shopping with"):
+        assert words in mail["htmlContent"] and words in mail["textContent"]
+    assert "<b>Asha" not in mail["htmlContent"]
+
+
+def test_order_stands_when_the_email_fails(client, post_office):
+    sent, status = post_office
+    status[0] = 500
+    join(client)
+    client.post("/api/bag", json=SAREE)
+    order = client.post("/api/orders", json=ADDRESS).json()
+    assert order["email_sent"] is False and order["status"] == "Confirmed"
+
+
+def test_no_email_for_a_failed_order(client, post_office):
+    join(client)
+    assert client.post("/api/orders", json=ADDRESS).status_code == 400
+    assert post_office[0] == []
+
+
+def test_too_many_orders_are_refused(client):
+    join(client)
+    for expected in [201] * 10 + [429]:
+        client.post("/api/bag", json={"product_id": "twisted-gold-hoops", "size": "One Size"})
+        with SessionLocal() as db:
+            db.execute(update(Product).values(stock=8))
+            db.commit()
+        assert client.post("/api/orders", json=ADDRESS).status_code == expected
 
 
 def test_failed_order_changes_nothing(client):

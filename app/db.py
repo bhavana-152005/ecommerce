@@ -93,7 +93,9 @@ class Order(Base):
     status: Mapped[str] = mapped_column(String(20), default="Confirmed")
     recipient: Mapped[str] = mapped_column(String(80))
     phone: Mapped[str] = mapped_column(String(20))
-    address: Mapped[str] = mapped_column(String(300))
+    address: Mapped[str] = mapped_column(String(500))
+    delivery: Mapped[str] = mapped_column(String(10))
+    delivery_fee: Mapped[int]
     total: Mapped[int]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     items: Mapped[list["OrderItem"]] = relationship(lazy="selectin", cascade="all, delete-orphan")

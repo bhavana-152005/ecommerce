@@ -9,7 +9,7 @@ It is a portfolio demonstration: no payment is taken and nothing is shipped.
 ## What it does
 
 - **A gallery you walk through:** the opening film plays on two doors; scrolling swings them open in 3D and leads down a hall of framed gowns, with a turning showcase of Hollywood glam pieces. People who prefer less motion get a still version.
-- **Store:** 29 pieces, sizes, a guest bag that moves into your account, checkout, order history and cancellation.
+- **Store:** 29 pieces, sizes, a guest bag that moves into your account, a three-step checkout, a confirmation email for each order, order history and cancellation.
 - **Sol, the stylist:** understands the occasion, colour, budget and type of piece, and remembers them through the chat. With a Gemini key, an LLM holds the conversation and Gemini speech gives him a voice; without one, a built-in engine answers and the browser's voice reads the replies.
 - **Find your colours:** reads undertone, depth and contrast from one face photo and suggests a palette from twelve colour seasons, with matching pieces.
 
@@ -50,6 +50,8 @@ Open http://localhost:8000. A local SQLite file is used unless `DATABASE_URL` is
 | `DATABASE_URL` | PostgreSQL connection |
 | `GEMINI_API_KEY` | Turns on the LLM conversation (optional) |
 | `GEMINI_MODEL`, `GEMINI_VOICE_MODEL`, `GEMINI_VOICE` | Change the chat model, speech model or voice (optional) |
+
+`BREVO_API_KEY` and `MAIL_FROM` turn on order emails through [Brevo](https://www.brevo.com). `MAIL_FROM` must be a sender verified there.
 
 ## Tests
 

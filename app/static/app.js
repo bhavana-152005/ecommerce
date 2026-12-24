@@ -31,8 +31,11 @@ function toast(text) {
   toastTimer = setTimeout(() => $("#toast").classList.remove("on"), 3200);
 }
 function showBag(count) {
-  $("#bag-count").textContent = count;
-  $("#bag-count").hidden = !count;
+  const badge = $("#bag-count");
+  if (+badge.textContent !== count && count) { badge.classList.remove("pop"); void badge.offsetWidth; badge.classList.add("pop"); }
+  badge.textContent = count;
+  badge.classList.toggle("none", !count);
+  $("#bag-link").setAttribute("aria-label", `Your bag, ${count} ${count === 1 ? "item" : "items"}`);
 }
 function showUser() { $("#who").textContent = state.user ? state.user.name.split(" ")[0] : "Sign in"; }
 
@@ -150,8 +153,7 @@ const pages = {
       button.disabled = true;
       $("#add .error").textContent = "";
       try {
-        showBag((await api("/bag", {method: "POST", json: {product_id: id, size: new FormData(e.target).get("size")}})).count);
-        toast("Added to your bag");
+        openCart(await api("/bag", {method: "POST", json: {product_id: id, size: new FormData(e.target).get("size")}}), true);
       } catch (err) { $("#add .error").textContent = err.message; }
       button.disabled = false;
     };
@@ -167,32 +169,86 @@ const pages = {
     if (!state.user) return go("/account?next=/checkout", true);
     const bag = await api("/bag");
     if (!bag.count) return go("/bag", true);
-    const field = (name, label, attrs = "") => `<label for="${name}">${label}<input id="${name}" name="${name}" required ${attrs}></label>`;
-    main.innerHTML = `<section class="band page"><h1>Checkout</h1><div class="split"><form class="fields" id="order">
-      ${field("recipient", "Full name", `autocomplete="name" minlength="2" maxlength="80" value="${esc(state.user.name)}"`)}
-      ${field("phone", "Phone", 'autocomplete="tel" inputmode="tel" pattern="\\+?[0-9][0-9 \\-]{8,16}" title="A phone number with at least 9 digits"')}
-      ${field("address", "Address", 'autocomplete="street-address" minlength="10" maxlength="220"')}
-      <div class="two">${field("city", "City", 'autocomplete="address-level2" minlength="2" maxlength="60"')}
-      ${field("pincode", "PIN code", 'autocomplete="postal-code" inputmode="numeric" pattern="[1-9][0-9]{5}" title="A six-digit PIN code"')}</div>
-      <p class="quiet">This is a demonstration shop, so you can use a made-up address. No payment is taken and nothing is shipped.</p>
-      <p class="error" role="alert"></p><button class="gold">Place demo order</button></form>
-      <aside class="panel"><h3>Your order</h3>${bag.items.map(i => `<div class="sum"><span>${esc(i.product.name)}, ${esc(i.size)} × ${i.quantity}</span><span>${money(i.line_total)}</span></div>`).join("")}
-      <div class="sum"><b>Total</b><b>${money(bag.total)}</b></div></aside></div></section>`;
-    $("#order").onsubmit = async e => {
-      e.preventDefault();
-      const button = $("#order button");
-      button.disabled = true;
-      try {
-        const order = await api("/orders", {method: "POST", json: Object.fromEntries(new FormData(e.target))});
-        showBag(0);
-        state.products = await api("/products");
-        main.innerHTML = `<section class="band page stack"><i class="logo"></i><h1>Thank you, ${esc(order.recipient)}</h1>
-          <p class="lede">Your demo order <b>${esc(order.id)}</b> for ${money(order.total)} is confirmed.</p>
-          <div class="row"><a class="gold" href="/account">See your orders</a><a class="line" href="/shop">Keep exploring</a></div></section>`;
-        scrollTo(0, 0);
-        main.focus();
-      } catch (err) { $("#order .error").textContent = err.message; button.disabled = false; }
+    const field = (name, label, attrs = "") => `<label for="${name}">${label}<input id="${name}" name="${name}" ${attrs}></label>`;
+    const steps = ["Your details", "Delivery", "Review"];
+    main.innerHTML = `<section class="band page"><h1>Checkout</h1>
+      <ol class="steps">${steps.map((s, i) => `<li><button type="button" data-step="${i}">${s}</button></li>`).join("")}</ol>
+      <div class="split"><form class="fields" id="order" novalidate>
+      <fieldset data-panel><legend>Your details</legend>
+        ${field("recipient", "Full name", `required autocomplete="name" minlength="2" maxlength="80" value="${esc(state.user.name)}"`)}
+        ${field("phone", "Mobile number", 'required autocomplete="tel" inputmode="tel" pattern="\\+?[0-9][0-9 \\-]{8,16}" title="Please enter a phone number with at least 9 digits."')}
+        <p class="quiet">Your order confirmation goes to <b>${esc(state.user.email)}</b>.</p></fieldset>
+      <fieldset data-panel><legend>Delivery address</legend>
+        ${field("address", "House number, building and street", 'required autocomplete="street-address" minlength="10" maxlength="220"')}
+        ${field("landmark", "Landmark (optional)", 'maxlength="80"')}
+        <div class="two">${field("city", "City", 'required autocomplete="address-level2" minlength="2" maxlength="60"')}
+        ${field("state", "State", 'required autocomplete="address-level1" minlength="2" maxlength="60" list="states"')}
+        ${field("pincode", "PIN code", 'required autocomplete="postal-code" inputmode="numeric" pattern="[1-9][0-9]{5}" title="Please enter a six-digit PIN code."')}</div>
+        <datalist id="states">${STATES.map(s => `<option>${s}</option>`).join("")}</datalist>
+        <div class="choices" role="radiogroup" aria-label="Delivery speed">
+          <label><input type="radio" name="delivery" value="standard" checked><span><b>Standard</b>5 to 7 days<em>Free</em></span></label>
+          <label><input type="radio" name="delivery" value="express"><span><b>Express</b>2 days<em>${money(499)}</em></span></label></div>
+        <p class="quiet">This is a demonstration shop, so you can use a made-up address.</p></fieldset>
+      <fieldset data-panel><legend>Review your order</legend><div id="review"></div>
+        <p><b>Payment:</b> none. This is a portfolio demonstration, so no payment is taken and nothing is shipped.</p></fieldset>
+      <p class="error" role="alert"></p><div class="row"><button class="gold" id="next"></button><button type="button" class="text" id="back">Back</button></div></form>
+      <aside class="panel"><h3>Your bag</h3>${bag.items.map(i => `<div class="mini"><img src="${i.product.image}" alt=""><span>${esc(i.product.name)}<br><span class="quiet">${esc(i.size)} × ${i.quantity}</span></span><span>${money(i.line_total)}</span></div>`).join("")}
+        <div class="sum"><span>Delivery</span><span id="fee"></span></div><div class="sum"><b>Total</b><b id="total"></b></div><a class="text" href="/bag">Edit bag</a></aside></div></section>`;
+    const form = $("#order"), panels = $$("[data-panel]"), error = $("#order .error");
+    let at = 0;
+    const totals = () => {
+      const fee = form.delivery.value === "express" ? 499 : 0;
+      $("#fee").textContent = fee ? money(fee) : "Free";
+      $("#total").textContent = money(bag.total + fee);
     };
+    const show = n => {
+      at = n;
+      error.textContent = "";
+      panels.forEach((p, i) => p.hidden = i !== n);
+      $$("[data-step]").forEach((b, i) => { b.disabled = i > n; i === n ? b.setAttribute("aria-current", "step") : b.removeAttribute("aria-current"); });
+      $("#next").textContent = n === 2 ? "Place demo order" : "Continue";
+      $("#back").hidden = n === 0;
+      if (n === 2) {
+        const v = Object.fromEntries(new FormData(form));
+        $("#review").innerHTML = `<p>${esc(v.recipient)}, ${esc(v.phone)}<br>${esc([v.address, v.landmark, v.city, `${v.state} ${v.pincode}`].filter(Boolean).join(", "))}<br>${v.delivery === "express" ? "Express delivery, 2 days" : "Standard delivery, 5 to 7 days"}</p>`;
+      }
+      totals();
+    };
+    $$("[data-step]").forEach((b, i) => b.onclick = () => show(i));
+    $("#back").onclick = () => show(at - 1);
+    form.onchange = totals;
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const wrong = $$("input", panels[at]).find(i => !i.checkValidity());
+      if (wrong) return wrong.reportValidity();
+      if (at < 2) { show(at + 1); scrollTo({top: 0, behavior: still ? "auto" : "smooth"}); return; }
+      const button = $("#next");
+      button.disabled = true;
+      button.textContent = "Placing your order";
+      try {
+        const order = await api("/orders", {method: "POST", json: Object.fromEntries(new FormData(form))});
+        state.emailed = order.email_sent ? order.id : null;
+        showBag(0);
+        api("/products").then(p => { state.products = p; }).catch(() => {});
+        await go("/thanks/" + order.id, true);
+      } catch (err) { error.textContent = err.message; button.disabled = false; button.textContent = "Place demo order"; }
+    };
+    show(0);
+  },
+
+  async thanks(id) {
+    document.title = "Thank you | Bellevoix Couture";
+    if (!state.user) return go("/account", true);
+    const order = (await api("/orders")).find(o => o.id === id);
+    if (!order) return pages.missing();
+    main.innerHTML = `<section class="band page thanks">${still ? "" : STARS}<i class="logo"></i><h1 class="script">Thank you for shopping with us</h1>
+      <p class="lede">${esc(order.recipient.split(" ")[0])}, your order <b>${esc(order.id)}</b> is confirmed.</p>
+      ${state.emailed === id ? `<p>We’ve sent the details to <b>${esc(state.user.email)}</b>. If you can’t see it, please check spam.</p>` : ""}
+      <div class="panel">${order.items.map(i => `<div class="sum"><span>${esc(i.name)}, ${esc(i.size)} × ${i.quantity}</span><span>${money(i.unit_price * i.quantity)}</span></div>`).join("")}
+        <div class="sum"><span>${order.delivery === "express" ? "Express" : "Standard"} delivery</span><span>${order.delivery_fee ? money(order.delivery_fee) : "Free"}</span></div>
+        <div class="sum"><b>Total</b><b>${money(order.total)}</b></div><p class="quiet">To ${esc(order.recipient)}, ${esc(order.address)}</p></div>
+      <p class="quiet">This is a portfolio demonstration: no payment was taken and nothing will be shipped.</p>
+      <div class="row"><a class="gold" href="/shop">Keep exploring</a><a class="line" href="/account">See your orders</a></div></section>`;
   },
 
   async account() {
@@ -230,7 +286,7 @@ const pages = {
       <h2>Your photo</h2><p>Your photo is used only to find the colours that suit you, and only after you agree. It is made smaller on your device, sent over a secure connection to our server, read in memory and then discarded. It is never saved to a disk or database, never shared, and never used to train anything. We do not identify you from it.</p>
       <p>Your browser keeps the photo on the page only until you leave or refresh it. Your colour result, not the photo, is kept in this browser tab so Sol can help you, and disappears when you close the tab.</p>
       <h2>Chatting with Sol</h2><p>When AI chat is switched on, the messages you type, your recent chat and your colour result are sent to Google’s Gemini service to write a reply. Google’s own terms apply to that text. Sol’s replies are also sent there to be turned into speech. If that is unavailable, your browser’s own voice reads them. Photos are never sent to Gemini. Please don’t type private details. We do not store your chat.</p>
-      <h2>Your account</h2><p>We store your name, email address, a scrambled (hashed) form of your password, your bag, and the demo orders and addresses you enter. One essential cookie keeps you signed in and remembers your bag. There are no advertising or tracking cookies.</p></section>`;
+      <h2>Your account</h2><p>We store your name, email address, a scrambled (hashed) form of your password, your bag, and the demo orders and addresses you enter. One essential cookie keeps you signed in and remembers your bag. There are no advertising or tracking cookies.</p><p>When you place an order, and if order emails are switched on, your name, email address, address and order details are sent to Brevo, an email service, to deliver one confirmation. We send no marketing.</p></section>`;
   },
 
   terms() {
@@ -246,20 +302,44 @@ const pages = {
   },
 };
 
-function drawBag(bag) {
-  showBag(bag.count);
-  main.innerHTML = `<section class="band page"><h1>Your bag</h1>${bag.count ? `<div class="split"><div>${bag.items.map(i => `
+const bagRows = bag => bag.items.map(i => `
     <div class="item"><img src="${i.product.image}" alt=""><div><a href="/piece/${i.product.id}">${esc(i.product.name)}</a><p class="quiet">${esc(i.size)}</p>
     <span class="qty"><button data-id="${i.id}" data-q="${i.quantity - 1}" aria-label="One fewer ${esc(i.product.name)}">−</button><span>${i.quantity}</span>
     <button data-id="${i.id}" data-q="${i.quantity + 1}" aria-label="One more ${esc(i.product.name)}" ${i.quantity >= 5 ? "disabled" : ""}>+</button></span></div>
-    <div>${money(i.line_total)}<br><button class="text" data-id="${i.id}" data-q="0">Remove</button></div></div>`).join("")}</div>
-    <aside class="panel"><div class="sum"><b>Total</b><b>${money(bag.total)}</b></div><a class="gold" href="/checkout">Checkout</a><p class="quiet">Demonstration shop: no payment is taken.</p></aside></div>`
-    : `<p class="lede" style="margin:18px 0 28px">Nothing here yet.</p><a class="gold" href="/shop">Explore the collection</a>`}</section>`;
-  $$("[data-q]", main).forEach(b => b.onclick = async () => {
-    try { drawBag(await api("/bag/" + b.dataset.id, {method: "PATCH", json: {quantity: +b.dataset.q}})); }
+    <div>${money(i.line_total)}<br><button class="text" data-id="${i.id}" data-q="0" aria-label="Remove ${esc(i.product.name)}">Remove</button></div></div>`).join("");
+function bindRows(root, redraw) {
+  $$("[data-q]", root).forEach(b => b.onclick = async () => {
+    try { redraw(await api("/bag/" + b.dataset.id, {method: "PATCH", json: {quantity: +b.dataset.q}})); }
     catch (err) { toast(err.message); }
   });
 }
+function drawBag(bag) {
+  showBag(bag.count);
+  main.innerHTML = `<section class="band page"><h1>Your bag</h1>${bag.count ? `<div class="split"><div>${bagRows(bag)}</div>
+    <aside class="panel"><div class="sum"><span>${bag.count} ${bag.count === 1 ? "item" : "items"}</span><span>${money(bag.total)}</span></div><div class="sum"><span>Standard delivery</span><span>Free</span></div>
+    <div class="sum"><b>Total</b><b>${money(bag.total)}</b></div><a class="gold" href="/checkout">Checkout</a><p class="quiet">Demonstration shop: no payment is taken.</p></aside></div>`
+    : `<p class="lede" style="margin:18px 0 28px">Nothing here yet.</p><a class="gold" href="/shop">Explore the collection</a>`}</section>`;
+  bindRows(main, drawBag);
+}
+/* The bag that slides in from the side. */
+function openCart(bag, added = false) {
+  const cart = $("#cart");
+  showBag(bag.count);
+  cart.innerHTML = `<div class="cart-head"><h2 id="cart-title">${added ? "Added to your bag" : "Your bag"}</h2><button class="text" id="cart-close">Close</button></div>
+    <p>${bag.count} ${bag.count === 1 ? "item" : "items"} in your bag</p><div class="cart-items">${bag.count ? bagRows(bag) : `<p class="lede">Nothing here yet.</p>`}</div>
+    <div class="cart-foot"><div class="sum"><b>Total</b><b>${money(bag.total)}</b></div>${bag.count ? `<a class="gold" href="/checkout">Checkout</a>` : ""}<a class="line" href="/shop">Keep shopping</a></div>`;
+  bindRows(cart, b => openCart(b));
+  $("#cart-close").onclick = () => cart.close();
+  if (!cart.open) cart.showModal();
+}
+$("#cart").addEventListener("click", e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+$("#bag-link").addEventListener("click", async e => {
+  if (e.ctrlKey || e.metaKey || e.shiftKey || location.pathname === "/bag" || location.pathname === "/checkout") return;
+  e.preventDefault();
+  e.stopPropagation();
+  try { openCart(await api("/bag")); } catch (err) { toast(err.message); }
+});
+const STATES = ["Andhra Pradesh", "Assam", "Bihar", "Chhattisgarh", "Delhi", "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh", "Maharashtra", "Odisha", "Punjab", "Rajasthan", "Tamil Nadu", "Telangana", "Uttar Pradesh", "Uttarakhand", "West Bengal"];
 
 function signIn(joining = false) {
   const query = new URLSearchParams(location.search).get("next");
@@ -592,6 +672,7 @@ document.addEventListener("click", e => {
   if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button || a.target) return;
   e.preventDefault();
   if (a.closest("#sol") && innerWidth <= 820) closeSol();
+  if ($("#cart").open) $("#cart").close();
   go(a.getAttribute("href"));
 });
 document.addEventListener("keydown", e => {
