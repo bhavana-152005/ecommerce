@@ -84,6 +84,13 @@ class Photo(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class Setting(Base):
+    """The owner's choices: theme, words, contact email and a scrambled admin password."""
+    __tablename__ = "settings"
+    name: Mapped[str] = mapped_column(String(40), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)
+
+
 class BagItem(Base):
     """owner is 'user:<id>' after sign-in, or 'visit:<hash>' for a guest."""
     __tablename__ = "bag_items"

@@ -30,18 +30,24 @@ function toast(text) {
 function signIn(note = "") {
   $("#tabs").hidden = true;
   redraw = null;
-  main.innerHTML = `<form class="signin"><h1>Sign in</h1><p class="quiet">${esc(note || "Sales, inventory and orders in one place.")}</p>
-    <label for="password">Admin password<input id="password" type="password" autocomplete="current-password" required></label>
+  main.innerHTML = `<form class="signin"><h1>Sign in</h1><p class="quiet">${esc(note || "Sales, inventory, orders and settings in one place.")}</p>
+    <input type="text" value="Bellevoix owner" autocomplete="username" hidden>
+    <label for="password">Admin password<input id="password" type="password" autocomplete="current-password" required autofocus></label>
+    <div class="ticked"><label><input type="checkbox" id="see"> Show password</label><label><input type="checkbox" id="stay"> Keep me signed in for 30 days</label></div>
     <p class="error" role="alert"></p><button class="gold">Sign in</button></form>`;
+  $("#see").onchange = e => { $("#password").type = e.target.checked ? "text" : "password"; };
   $("form", main).onsubmit = async e => {
     e.preventDefault();
     $(".gold", main).disabled = true;
-    try { await api("/login", {method: "POST", json: {password: $("#password").value}}); await show("dashboard"); }
+    try { await api("/login", {method: "POST", json: {password: $("#password").value.trim(), stay: $("#stay").checked}}); await show(first); }
     catch (err) { $(".error", main).textContent = err.message; $(".gold", main).disabled = false; }
   };
 }
-const tabs = {dashboard, inventory, orders};
+const tabs = {dashboard, inventory, orders, settings};
+const first = location.pathname === "/settings" ? "settings" : "dashboard";
+let saved = null; // the theme in use, while another is being tried on
 async function show(tab) {
+  if (saved) { document.documentElement.dataset.theme = saved; saved = null; }
   $("#tabs").hidden = false;
   redraw = null;
   $$("[data-tab]").forEach(b => b.dataset.tab === tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
@@ -228,11 +234,56 @@ async function orders() {
   });
 }
 
+/* ---------- settings ---------- */
+async function settings() {
+  const {values, defaults, themes, own_password: own} = await api("/settings");
+  saved = values.theme;
+  const words = (name, label, max) => `<label>${label}<input name="${name}" maxlength="${max}" value="${esc(values[name])}" required></label>`;
+  main.innerHTML = `<div class="bar"><div><h1>Settings</h1><p class="quiet">Changes show on the shop as soon as you save them.</p></div></div>
+    <div class="settings"><form id="site">
+      <fieldset><legend>Theme</legend><div class="themes">${themes.map(t => `<label><input type="radio" name="theme" value="${t.id}" ${t.id === values.theme ? "checked" : ""}><span>
+        <i style="background:linear-gradient(90deg,${t.colours[0]} 45%,${t.colours[1]} 45% 80%,${t.colours[2]} 80%)"></i>${esc(t.name)}</span></label>`).join("")}</div>
+        <p class="quiet">Tap one to try it on this page. The opening film keeps its own purple set.</p></fieldset>
+      <fieldset><legend>Opening words</legend>${words("headline", "Headline", 48)}${words("tagline", "Line under it", 90)}</fieldset>
+      <fieldset><legend>Contact, at the foot of every page</legend><label>Email<input name="contact_email" type="email" maxlength="254" value="${esc(values.contact_email)}" required></label>
+        ${words("contact_title", "Heading", 60)}${words("contact_text", "Words before the email", 140)}</fieldset>
+      <p class="error" role="alert"></p><div class="row"><button class="gold">Save settings</button><button type="button" class="text" id="reset">Fill in the original settings</button></div></form>
+    <form id="secret"><fieldset><legend>Admin password</legend>
+      <p class="quiet">${own ? "You are using your own password." : "You are using the first password, from Render. Choose one you will remember."} Changing it signs out your other devices.</p>
+      <input type="text" value="Bellevoix owner" autocomplete="username" hidden>
+      <label>Current password<input name="current" type="password" autocomplete="current-password" required></label>
+      <label>New password, at least 12 characters<input name="new" type="password" autocomplete="new-password" minlength="12" maxlength="200" required></label>
+      <label>New password again<input name="again" type="password" autocomplete="new-password" required></label>
+      <div class="ticked"><label><input type="checkbox" id="see"> Show passwords</label></div></fieldset>
+      <p class="error" role="alert"></p><div class="row"><button class="gold">Change password</button></div>
+      <p class="quiet">Forgotten it? Give ADMIN_PASSWORD a new value in Render and sign in with that.</p></form></div>`;
+  const site = $("#site"), secret = $("#secret");
+  site.onchange = () => { document.documentElement.dataset.theme = site.theme.value; };
+  $("#reset").onclick = () => { for (const [k, v] of Object.entries(defaults)) site[k].value = v; site.onchange(); toast("Original settings filled in. Press Save to use them."); };
+  site.onsubmit = async e => {
+    e.preventDefault();
+    $(".error", site).textContent = "";
+    $(".gold", site).disabled = true;
+    try { saved = (await api("/settings", {method: "PUT", json: Object.fromEntries(new FormData(site))})).theme; toast("Settings saved"); }
+    catch (err) { $(".error", site).textContent = err.message; }
+    $(".gold", site).disabled = false;
+  };
+  $("#see").onchange = e => { $$("[autocomplete$=password]", secret).forEach(i => { i.type = e.target.checked ? "text" : "password"; }); };
+  secret.onsubmit = async e => {
+    e.preventDefault();
+    const say = $(".error", secret), v = Object.fromEntries(new FormData(secret));
+    say.textContent = v.new === v.again ? "" : "The two new passwords are not the same.";
+    if (say.textContent) return;
+    try { await api("/password", {method: "PUT", json: {current: v.current, new: v.new}}); await show("settings"); toast("Password changed"); }
+    catch (err) { say.textContent = err.message; }
+  };
+}
+
 (async () => {
   try {
     const s = await api("/session");
     if (!s.open) main.innerHTML = `<div class="signin"><h1>The portal is closed</h1><p>To open it, set <b>ADMIN_PASSWORD</b> (12 characters or more) in the site’s settings, then reload this page.</p></div>`;
-    else if (s.signed_in) await show("dashboard");
+    else if (s.signed_in) await show(first);
     else signIn();
   } catch (err) { signIn(err.message); }
 })();

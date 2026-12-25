@@ -1,7 +1,9 @@
-"""The owner's portal: sales, inventory, photos and orders.
+"""The owner's portal: sales, inventory, photos, orders and settings.
 
-It has its own password (ADMIN_PASSWORD, at least 12 characters) and its own
-cookie, separate from customer accounts. Without that variable it is closed.
+It has its own password and its own cookie, separate from customer accounts. The first
+password is ADMIN_PASSWORD (at least 12 characters); without that variable the portal is closed.
+The owner can then choose their own in Settings, and ADMIN_PASSWORD stops working. If they
+forget it, giving ADMIN_PASSWORD a new value clears their own and lets them back in.
 """
 import hashlib
 import hmac
@@ -22,12 +24,13 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
+from . import settings
 from .catalogue import PRODUCTS
-from .db import BagItem, Order, OrderItem, Photo, Product, SessionLocal, User, now
+from .db import BagItem, Order, OrderItem, Photo, Product, SessionLocal, Setting, User, now
 from .stylist import CATEGORIES, COLOURS, OCCASIONS
 
 COOKIE = "bellevoix_admin"
-HOURS = 8
+HOURS, STAY = 8, 30 * 24  # how long a sign-in lasts, and with "keep me signed in"
 MAX_UPLOAD = 10 * 1024 * 1024
 LOW = 3
 INDIA = timezone(timedelta(hours=5, minutes=30))
@@ -37,16 +40,40 @@ _failures: deque = deque()
 
 
 # ---------- signing in ----------
-def _slow(password: str) -> bytes:
-    return hashlib.scrypt(password.encode(), salt=b"bellevoix-admin", n=2**14, r=8, p=1)
+def _slow(password: str, salt: bytes = b"bellevoix-admin") -> bytes:
+    return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
 
 
 _remembered = lru_cache(maxsize=2)(_slow)
 
 
-def key() -> bytes | None:
+def _first() -> bytes | None:
     password = os.getenv("ADMIN_PASSWORD", "")
     return _remembered(password) if len(password) >= 12 else None
+
+
+def _own(first: bytes) -> tuple[bytes, bytes] | None:
+    """The salt and hash of the password chosen in Settings, while ADMIN_PASSWORD is still the one it replaced."""
+    with SessionLocal() as db:
+        row = db.get(Setting, "admin_password")
+    if not row:
+        return None
+    salt, digest, replaced = row.value.split("$")
+    same = hmac.compare_digest(replaced, hashlib.sha256(first).hexdigest())
+    return (bytes.fromhex(salt), bytes.fromhex(digest)) if same else None
+
+
+def key() -> bytes | None:
+    """Signs the cookie. It needs both the server's secret and the database, and changes with the password."""
+    first = _first()
+    own = _own(first) if first else None
+    return hmac.new(first, own[1], hashlib.sha256).digest() if own else first
+
+
+def _right(password: str) -> bool:
+    first = _first()
+    salt, digest = _own(first) or (b"bellevoix-admin", first)
+    return hmac.compare_digest(_slow(password, salt), digest)
 
 
 def _sign(secret: bytes, expires: str) -> str:
@@ -76,6 +103,29 @@ inside = APIRouter(dependencies=[Depends(owner)])  # everything here needs the o
 
 class Password(BaseModel):
     password: str = Field(max_length=200)
+    stay: bool = False
+
+
+class NewPassword(BaseModel):
+    current: str = Field(max_length=200)
+    new: str = Field(min_length=12, max_length=200)
+
+
+def _check(password: str):
+    # Counted for everyone together, so changing address does not give more guesses.
+    while _failures and time.monotonic() - _failures[0] > 600:
+        _failures.popleft()
+    if len(_failures) >= 10:
+        raise HTTPException(429, "Too many wrong passwords. Please try again in ten minutes.")
+    if not _right(password):
+        _failures.append(time.monotonic())
+        raise HTTPException(401, "That password is incorrect.")
+
+
+def _welcome(response: Response, hours: int):
+    expires = str(int(time.time()) + hours * 3600)
+    response.set_cookie(COOKIE, f"{expires}.{_sign(key(), expires)}", max_age=hours * 3600, httponly=True,
+                        samesite="strict", path="/api/admin", secure=bool(os.getenv("RENDER")))
 
 
 @router.get("/session")
@@ -85,25 +135,42 @@ def session(request: Request):
 
 @router.post("/login", status_code=204)
 def login(data: Password, response: Response):
-    secret = key()
-    if not secret:
+    if not _first():
         raise HTTPException(503, "The portal is closed. Set ADMIN_PASSWORD (12 characters or more) to open it.")
-    # Counted for everyone together, so changing address does not give more guesses.
-    while _failures and time.monotonic() - _failures[0] > 600:
-        _failures.popleft()
-    if len(_failures) >= 10:
-        raise HTTPException(429, "Too many wrong passwords. Please try again in ten minutes.")
-    if not hmac.compare_digest(_slow(data.password), secret):
-        _failures.append(time.monotonic())
-        raise HTTPException(401, "That password is incorrect.")
-    expires = str(int(time.time()) + HOURS * 3600)
-    response.set_cookie(COOKIE, f"{expires}.{_sign(secret, expires)}", max_age=HOURS * 3600, httponly=True,
-                        samesite="strict", path="/api/admin", secure=bool(os.getenv("RENDER")))
+    _check(data.password)
+    _welcome(response, STAY if data.stay else HOURS)
 
 
 @router.post("/logout", status_code=204)
 def logout(response: Response):
     response.delete_cookie(COOKIE, path="/api/admin")
+
+
+# ---------- settings ----------
+@inside.get("/settings")
+def get_settings(db: Session = Depends(get_db)):
+    return {"values": settings.read(db), "defaults": settings.DEFAULTS, "own_password": _own(_first()) is not None,
+            "themes": [{"id": k, "name": name, "colours": [a, b, "#cfa85a"]} for k, (name, a, b) in settings.THEMES.items()]}
+
+
+@inside.put("/settings")
+def save_settings(site: settings.Site, db: Session = Depends(get_db)):
+    return settings.write(db, site)
+
+
+@inside.put("/password", status_code=204)
+def change_password(data: NewPassword, response: Response, db: Session = Depends(get_db)):
+    """The current password is asked for again, so an unlocked screen is not enough. Other devices are signed out."""
+    try:
+        _check(data.current)
+    except HTTPException as error:  # 401 would look like an ended session
+        raise HTTPException(422 if error.status_code == 401 else 429, error.detail.replace("That password", "The current password"))
+    if data.new == data.current:
+        raise HTTPException(422, "Please choose a password that is different from the current one.")
+    salt = secrets.token_bytes(16)
+    db.merge(Setting(name="admin_password", value="$".join((salt.hex(), _slow(data.new, salt).hex(), hashlib.sha256(_first()).hexdigest()))))
+    db.commit()
+    _welcome(response, HOURS)
 
 
 # ---------- sales ----------

@@ -122,8 +122,8 @@ const pages = {
     try { sessionStorage.seen = "1"; } catch {}
     main.innerHTML = `
     <section class="premiere${still ? " calm" : ""}" style="--n:${scenes.length + 2}" aria-label="The Bellevoix show"><div class="stage">
-      <article class="scene first"><figure class="shot atelier" style="--still:url(/static/img/atelier${small}.jpg)"><video id="atelier" muted loop playsinline preload="auto" poster="/static/img/atelier${small}.jpg"${still ? "" : ` src="/static/atelier${small}.mp4"`} aria-label="An animated Bellevoix muse on a gold and aubergine stage. Outfits circle around her, and she changes from one into the next."></video></figure><div class="words"><h1>Where luxury meets minimalism</h1>
-        <p class="lede">Indian artistry in modern Western couture.</p>
+      <article class="scene first"><figure class="shot atelier" style="--still:url(/static/img/atelier${small}.jpg)"><video id="atelier" muted loop playsinline preload="auto" poster="/static/img/atelier${small}.jpg"${still ? "" : ` src="/static/atelier${small}.mp4"`} aria-label="An animated Bellevoix muse on a gold and aubergine stage. Outfits circle around her, and she changes from one into the next."></video></figure><div class="words"><h1>${esc(document.documentElement.dataset.headline)}</h1>
+        <p class="lede">${esc(document.documentElement.dataset.tagline)}</p>
         <div class="row"><a class="gold" href="/shop"><span>Explore <span class="long">the </span>collection</span></a><a class="line" href="/colours">Find your colours</a></div></div></article>
       <article class="scene"><div class="words"><h2>Where it all began</h2><p class="lede">Black couture and antique gold: the picture this house was built around.</p><p><a class="line" href="/about">Read our story</a></p></div>
         <figure class="shot film"><video id="film" muted playsinline preload="auto" poster="/static/img/film-${still ? "last" : "first"}.jpg"><source src="/static/film.mp4" type="video/mp4"></video></figure></article>

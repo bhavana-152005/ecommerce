@@ -62,7 +62,9 @@ Open http://localhost:8000. A local SQLite file is used unless `DATABASE_URL` is
 | `GEMINI_API_KEY` | Turns on the LLM conversation (optional) |
 | `GEMINI_MODEL`, `GEMINI_VOICE_MODEL`, `GEMINI_VOICE` | Change the chat model, speech model or voice (optional) |
 
-`ADMIN_PASSWORD` (12 characters or more) opens the owner's portal at `/admin`: sales charts, inventory, photos, prices and orders. Without it the portal stays closed.
+`ADMIN_PASSWORD` (12 characters or more) opens the owner's portal at `/admin`: sales charts, inventory, photos, prices and orders. Without it the portal stays closed. On Render a first password is made up for you.
+
+`/settings`, also linked at the foot of the shop, opens the same portal on its **Settings** tab: five colour themes, the opening words, the contact email, and the owner's own password, which replaces `ADMIN_PASSWORD` and is kept salted and hashed.
 
 `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` turn on "Continue with Google". In Google Cloud, create an OAuth client of type Web application and add `https://<your site>/api/google/callback` as an authorised redirect URI.
 
@@ -70,7 +72,7 @@ Open http://localhost:8000. A local SQLite file is used unless `DATABASE_URL` is
 
 ## Tests
 
-`python -m pytest` runs the tests. GitHub Actions runs them against both SQLite and PostgreSQL on every push to main.
+`python -m pytest` runs the 385 unit and API tests. `python -m pytest e2e` runs 19 browser tests with Selenium WebDriver, including a checkout written as BDD scenarios. GitHub Actions runs all of them on every push to main, on both SQLite and PostgreSQL. The cases are listed in [TEST_PLAN.md](TEST_PLAN.md).
 
 ## Credits
 

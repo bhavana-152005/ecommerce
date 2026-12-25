@@ -16,14 +16,14 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, Query
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import admin, colour, google, languages, mailer, mirror, stylist
+from . import admin, colour, google, languages, mailer, mirror, settings, stylist
 from .catalogue import PRODUCTS
 from .db import (BagItem, Base, Order, OrderItem, Photo, Product, SessionLocal, User,
                  Visit, engine, now)
@@ -606,12 +606,13 @@ def photo(photo_id: str, db: Session = Depends(get_db)):
 
 
 @app.get("/admin", include_in_schema=False)
-def admin_page():
-    return FileResponse(STATIC / "admin.html", headers={"Cache-Control": "no-cache"})
+@app.get("/settings", include_in_schema=False)
+def admin_page(db: Session = Depends(get_db)):
+    return HTMLResponse(settings.render("admin.html", db), headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/{path:path}", include_in_schema=False)
-def page(path: str):
+def page(path: str, db: Session = Depends(get_db)):
     if path.startswith("api/"):
         return JSONResponse({"detail": "Not found"}, 404)
-    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+    return HTMLResponse(settings.render("index.html", db), headers={"Cache-Control": "no-cache"})

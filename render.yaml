@@ -1,4 +1,5 @@
 # Render blueprint: one free web service and one free database.
+# Render makes up the first ADMIN_PASSWORD; read it on the Environment page, then choose your own at /settings.
 # GEMINI_API_KEY, BREVO_API_KEY, MAIL_FROM, GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are added by hand in the Render
 # dashboard, so they never appear in this repository.
 databases:
@@ -25,3 +26,5 @@ services:
         fromDatabase:
           name: bellevoix-db
           property: connectionString
+      - key: ADMIN_PASSWORD
+        generateValue: true
