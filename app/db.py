@@ -5,7 +5,7 @@ PostgreSQL is used when DATABASE_URL is set; otherwise a local SQLite file.
 import os
 from datetime import datetime, timezone
 
-from sqlalchemy import (CheckConstraint, DateTime, ForeignKey, String, Text,
+from sqlalchemy import (CheckConstraint, DateTime, ForeignKey, LargeBinary, String, Text,
                         UniqueConstraint, create_engine, event)
 from sqlalchemy.orm import (DeclarativeBase, Mapped, mapped_column,
                             relationship, sessionmaker)
@@ -38,6 +38,7 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(80))
     email: Mapped[str] = mapped_column(String(254), unique=True)
     password_hash: Mapped[str] = mapped_column(String(200))
+    google_id: Mapped[str | None] = mapped_column(String(64), unique=True)
     failed_logins: Mapped[int] = mapped_column(default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -64,13 +65,23 @@ class Product(Base):
     image: Mapped[str] = mapped_column(String(80))
     description: Mapped[str] = mapped_column(Text)
     stock: Mapped[int]
+    hidden: Mapped[bool] = mapped_column(default=False)
+    position: Mapped[int] = mapped_column(default=0)  # order in the shop
 
     def public(self) -> dict:
         return {"id": self.id, "name": self.name, "category": self.category,
                 "colour": self.colour, "hex": self.hex, "price": self.price,
                 "occasions": self.occasions.split(","), "sizes": self.sizes.split(","),
-                "image": f"/static/img/{self.image}", "description": self.description,
+                "image": self.image if self.image.startswith("/") else f"/static/img/{self.image}", "description": self.description,
                 "in_stock": self.stock > 0}
+
+
+class Photo(Base):
+    """Uploaded product photos live here, because free hosting wipes its disk on every restart."""
+    __tablename__ = "photos"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class BagItem(Base):

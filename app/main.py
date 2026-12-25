@@ -1,6 +1,9 @@
 """Bellevoix Couture: store API, stylist and colour analysis."""
+import base64
 import hashlib
 import hmac
+import itertools
+import json
 import os
 import re
 import secrets
@@ -11,18 +14,18 @@ from datetime import timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, Query
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import colour, mailer, stylist
+from . import admin, colour, google, languages, mailer, mirror, stylist
 from .catalogue import PRODUCTS
-from .db import (BagItem, Base, Order, OrderItem, Product, SessionLocal, User,
+from .db import (BagItem, Base, Order, OrderItem, Photo, Product, SessionLocal, User,
                  Visit, engine, now)
 
 STATIC = Path(__file__).parent / "static"
@@ -35,19 +38,17 @@ MAX_PHOTO = 8 * 1024 * 1024
 async def lifespan(_):
     Base.metadata.create_all(engine)
     with SessionLocal() as db:
-        for row in PRODUCTS:
-            existing = db.get(Product, row["id"])
-            if existing:  # refresh the details but keep the live stock count
-                for key, value in row.items():
-                    if key != "stock":
-                        setattr(existing, key, value)
-            else:
-                db.add(Product(**row))
+        # Only missing pieces are added: the owner's prices and stock are never overwritten.
+        known = set(db.scalars(select(Product.id)))
+        for place, row in enumerate(PRODUCTS):
+            if row["id"] not in known:
+                db.add(Product(position=place, **row))
         db.commit()
     yield
 
 
 app = FastAPI(title="Bellevoix Couture", lifespan=lifespan)
+app.include_router(admin.router)
 
 
 @app.middleware("http")
@@ -57,7 +58,7 @@ async def security_headers(request: Request, call_next):
     response.headers["Referrer-Policy"] = "same-origin"
     if request.url.path not in ("/docs", "/redoc"):
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; "
+            "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob: data:; "
             "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
@@ -209,6 +210,64 @@ def login(data: SignIn, request: Request, response: Response, db: Session = Depe
     return {"name": user.name, "email": user.email}
 
 
+GOOGLE_COOKIE = "bellevoix_google"
+
+
+def google_callback(request: Request) -> str:
+    base = os.getenv("RENDER_EXTERNAL_URL") or str(request.base_url)
+    return base.rstrip("/") + "/api/google/callback"
+
+
+@app.get("/api/google/start", include_in_schema=False)
+def google_start(request: Request, next: str = ""):
+    limit(request, "auth", 15)
+    if not google.enabled():
+        raise HTTPException(404, "Google sign-in is not switched on.")
+    address, keep = google.begin(google_callback(request))
+    response = RedirectResponse(address, 303)
+    place = "checkout" if next == "/checkout" else "account"
+    response.set_cookie(GOOGLE_COOKIE, f"{place}.{keep}", max_age=600, httponly=True, samesite="lax",
+                        secure=SECURE, path="/api/google")
+    return response
+
+
+@app.get("/api/google/callback", include_in_schema=False)
+def google_done(request: Request, code: str = "", state: str = "", db: Session = Depends(get_db),
+                visit: Visit | None = Depends(current_visit)):
+    limit(request, "auth", 15)
+    place, _, kept = request.cookies.get(GOOGLE_COOKIE, "").partition(".")
+    place = "/checkout" if place == "checkout" else "/account"
+    try:
+        if not google.enabled():
+            raise google.GoogleError("Not switched on.")
+        person = google.finish(code, state, kept, google_callback(request))
+        user = db.scalar(select(User).where(User.google_id == person["id"]))
+        if not user:
+            user = db.scalar(select(User).where(User.email == person["email"]))
+            if user and user.google_id:
+                raise google.GoogleError("This email belongs to another Google account.")
+            if user:
+                # Anyone could have typed this email at sign-up. Google has now proved who owns it,
+                # so the old password and any open sessions stop working.
+                user.password_hash, user.google_id = hash_password(secrets.token_urlsafe(32)), person["id"]
+                for old in db.scalars(select(Visit).where(Visit.user_id == user.id)).all():
+                    if visit is None or old.token_hash != visit.token_hash:
+                        db.delete(old)
+            else:
+                user = User(name=person["name"], email=person["email"], google_id=person["id"],
+                            password_hash=hash_password(secrets.token_urlsafe(32)))
+                db.add(user)
+                db.flush()
+        response = RedirectResponse(place, 303)
+        sign_in(db, response, user, visit)
+        db.commit()
+    except (google.GoogleError, IntegrityError):
+        db.rollback()
+        response = RedirectResponse("/account?google=failed" + ("&next=/checkout" if place == "/checkout" else ""), 303)
+    response.delete_cookie(GOOGLE_COOKIE, path="/api/google")
+    return response
+
+
 @app.post("/api/logout", status_code=204)
 def logout(response: Response, db: Session = Depends(get_db), visit: Visit | None = Depends(current_visit)):
     if visit:
@@ -225,9 +284,7 @@ def me(db: Session = Depends(get_db), visit: Visit | None = Depends(current_visi
 
 # ---------- catalogue ----------
 def all_products(db: Session) -> list[dict]:
-    order = {p["id"]: i for i, p in enumerate(PRODUCTS)}
-    rows = [p for p in db.scalars(select(Product)) if p.id in order]
-    return [p.public() for p in sorted(rows, key=lambda p: order[p.id])]
+    return [p.public() for p in db.scalars(select(Product).where(Product.hidden.is_(False)).order_by(Product.position))]
 
 
 @app.get("/api/products")
@@ -269,7 +326,7 @@ def get_bag(db: Session = Depends(get_db), visit: Visit | None = Depends(current
 def add_to_bag(data: AddItem, response: Response, db: Session = Depends(get_db),
                visit: Visit | None = Depends(current_visit)):
     product = db.get(Product, data.product_id)
-    if not product:
+    if not product or product.hidden:
         raise HTTPException(404, "That piece could not be found.")
     if data.size not in product.sizes.split(","):
         raise HTTPException(422, "Please choose one of the available sizes.")
@@ -351,7 +408,8 @@ def place_order(data: Checkout, db: Session = Depends(get_db), user: User = Depe
     for item in items:
         # The stock check and the change are one statement, so two people
         # cannot both buy the last piece.
-        taken = db.execute(update(Product).where(Product.id == item.product_id, Product.stock >= item.quantity)
+        taken = db.execute(update(Product).where(Product.id == item.product_id, Product.stock >= item.quantity,
+                                                  Product.hidden.is_(False))
                            .values(stock=Product.stock - item.quantity)
                            .execution_options(synchronize_session=False))
         if taken.rowcount != 1:
@@ -403,16 +461,47 @@ class Ask(BaseModel):
     message: str = Field(min_length=1, max_length=500)
     context: dict = Field(default_factory=dict)
     history: list[Turn] = Field(default_factory=list, max_length=20)
+    lang: str = Field(default="auto", max_length=5)
+    mood: Literal[stylist.MOODS] | None = None  # how a voice message sounded
+    aloud: bool = False  # the answer will be spoken by our own voice, so its connection is opened now
 
 
 @app.post("/api/stylist")
 def ask_stylist(data: Ask, request: Request, db: Session = Depends(get_db)):
     limit(request, "stylist", 30)
+    if data.aloud:
+        stylist.get_ready()
     answer = stylist.reply(data.message, data.context, all_products(db),
-                         [t.model_dump() for t in data.history])
+                           [t.model_dump() for t in data.history], data.lang, data.mood)
     # Only words Sol really said can be turned into speech, so the voice
     # service cannot be used by others for free.
     return {**answer, "voice": sign(answer["text"])}
+
+
+MAX_SOUND = 2 * 1024 * 1024
+SOUNDS = {"audio/webm": "audio/webm", "audio/ogg": "audio/ogg", "audio/mp4": "audio/m4a", "audio/wav": "audio/wav"}
+
+
+@app.post("/api/listen")
+async def listen(request: Request, consent: bool = False, lang: str = "auto"):
+    """Turns a voice recording into words. Like a photo, it is only ever held in memory."""
+    if not consent:
+        raise HTTPException(403, "Please read and accept the voice privacy note first.")
+    limit(request, "listen", 10)
+    kind = SOUNDS.get(request.headers.get("content-type", "").split(";")[0].strip().lower())
+    if not kind:
+        raise HTTPException(415, "Sol can't play this kind of recording.")
+    if not stylist.ai_enabled():
+        raise HTTPException(503, "Voice recording is not switched on yet.")
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > MAX_SOUND:
+            raise HTTPException(413, "Please keep your message under a minute.")
+    heard = await run_in_threadpool(stylist.listen, bytes(raw), kind, lang)
+    if not heard:
+        raise HTTPException(422, "I couldn't hear that clearly. Could you try once more?")
+    return {"text": heard[0], "mood": heard[1]}
 
 
 VOICE_KEY = secrets.token_bytes(32)
@@ -433,17 +522,23 @@ def voice(data: Say, request: Request):
         raise HTTPException(403, "Sol can only say his own words.")
     limit(request, "voice", 12)
     sound = stylist.speak(data.text)
-    if not sound:
+    first = next(sound, None)  # wait for the first piece, so a failure is still a clear answer
+    if first is None:
         raise HTTPException(503, "Sol's voice is resting.")
-    return Response(sound, media_type="audio/wav")
+    lines = (json.dumps({"to": piece} if isinstance(piece, int) else {"sound": base64.b64encode(piece).decode()}) + "\n"
+             for piece in itertools.chain([first], sound))  # each line is sound, or how far into the words the next sound reaches
+    return StreamingResponse(lines, media_type="application/x-ndjson", headers={"X-Rate": str(stylist.VOICE_RATE)})
 
 
 @app.post("/api/colour-analysis")
 async def analyse_colour(request: Request, consent: bool = False,
                          jewellery: Literal["gold", "silver", "unsure"] = "unsure",
+                         skin: Literal["fair", "light", "medium", "tan", "deep"] | None = None,
+                         veins: Literal["green", "blue"] | None = None, cloth: Literal["cream", "white"] | None = None,
                          white_x: float | None = None, white_y: float | None = None,
+                         sizes: str | None = Query(None, pattern=r"^\d{1,8}(,\d{1,8}){1,2}$"),
                          db: Session = Depends(get_db)):
-    """The photo is the raw request body. It is only ever held in memory: a form
+    """The photo is the raw request body. Up to three photos of one person can follow each other; `sizes` says where each ends. It is only ever held in memory: a form
     upload is avoided because large ones are spooled to a temporary file."""
     if not consent:
         raise HTTPException(403, "Please read and accept the photo privacy note first.")
@@ -454,19 +549,42 @@ async def analyse_colour(request: Request, consent: bool = False,
         if len(raw) > MAX_PHOTO:
             raise HTTPException(413, "Please choose a photo under 8 MB.")
     white = (white_x, white_y) if white_x is not None and white_y is not None else None
+    ends = [int(n) for n in sizes.split(",")] if sizes else [len(raw)]
+    if sum(ends) != len(raw):
+        raise HTTPException(422, "The photos didn't arrive completely. Please try again.")
+    photos = [bytes(raw[sum(ends[:i]):sum(ends[:i + 1])]) for i in range(len(ends))]
     try:
-        result = await run_in_threadpool(colour.analyse, bytes(raw), jewellery, white)
+        result = await run_in_threadpool(colour.analyse, photos[0], jewellery, white, skin, veins, cloth, tuple(photos[1:]))
     except colour.PhotoProblem as problem:
         raise HTTPException(422, str(problem))
-    result["products"] = stylist.for_palette(result["palette"], await run_in_threadpool(all_products, db))
+    result.pop("measured")
+    result["products"] = stylist.pieces_for(result, await run_in_threadpool(all_products, db))
     result["says"] = stylist.describe(result)
     result["voice"] = sign(result["says"])
     return result
 
 
+class Shade(BaseModel):
+    """One colour and the person's result. No photo is sent."""
+    hex: str = Field(pattern=r"^#[0-9A-Fa-f]{6}$")
+    skin_hex: str = Field(pattern=r"^#[0-9A-Fa-f]{6}$")
+    season: Literal[tuple(colour.SEASONS)]
+    undertone: Literal["Warm", "Cool", "Neutral"]
+    contrast: Literal["High", "Medium", "Soft"]
+    clarity: float = Field(ge=0, le=1)
+
+
+@app.post("/api/colour-check")
+def colour_check(data: Shade, request: Request):
+    limit(request, "shade", 60)
+    return mirror.check(data.hex.upper(), data.skin_hex.upper(), data.model_dump(include={"undertone", "contrast", "clarity"}), data.season)
+
+
 @app.get("/api/config")
 def config():
-    return {"ai_chat": stylist.ai_enabled(), "greeting": {"text": stylist.GREETING, "voice": sign(stylist.GREETING)}}
+    return {"ai_chat": stylist.ai_enabled(), "google": google.enabled(),
+            "languages": [{"code": c, "name": own, "tag": tag} for c, (_, own, tag) in languages.LANGUAGES.items()],
+            "greeting": {"text": stylist.GREETING, "voice": sign(stylist.GREETING)}}
 
 
 @app.get("/api/health")
@@ -477,6 +595,19 @@ def health(db: Session = Depends(get_db)):
 
 # ---------- pages ----------
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.get("/photos/{photo_id}.jpg", include_in_schema=False)
+def photo(photo_id: str, db: Session = Depends(get_db)):
+    found = db.get(Photo, photo_id)
+    if not found:
+        raise HTTPException(404, "Not found")
+    return Response(found.data, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
+@app.get("/admin", include_in_schema=False)
+def admin_page():
+    return FileResponse(STATIC / "admin.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/{path:path}", include_in_schema=False)

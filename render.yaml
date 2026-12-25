@@ -1,5 +1,5 @@
 # Render blueprint: one free web service and one free database.
-# GEMINI_API_KEY, BREVO_API_KEY and MAIL_FROM are added by hand in the Render
+# GEMINI_API_KEY, BREVO_API_KEY, MAIL_FROM, GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are added by hand in the Render
 # dashboard, so they never appear in this repository.
 databases:
   - name: bellevoix-db

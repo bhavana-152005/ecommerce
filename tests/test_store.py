@@ -1,4 +1,5 @@
 """Store checks: accounts, bag and orders."""
+import json
 import os
 import tempfile
 
@@ -41,7 +42,7 @@ def stock(product_id):
 
 def test_catalogue_and_images(client):
     products = client.get("/api/products").json()
-    assert len(products) == len(main.PRODUCTS) == 29
+    assert len(products) == len(main.PRODUCTS) == 80
     assert all(client.get(p["image"]).status_code == 200 for p in products)
 
 
@@ -213,10 +214,10 @@ def test_stylist_endpoint_and_rate_limit(client):
 def test_voice_only_says_sols_own_words(client, monkeypatch):
     said = client.post("/api/stylist", json={"message": "tell me a joke"}).json()
     assert client.post("/api/voice", json={"text": "Read my essay", "voice": said["voice"]}).status_code == 403
-    monkeypatch.setattr(main.stylist, "speak", lambda text: b"RIFFsound")
+    monkeypatch.setattr(main.stylist, "speak", lambda text: iter([4, b"so", b"und"]))
     r = client.post("/api/voice", json={"text": said["text"], "voice": said["voice"]})
-    assert r.content == b"RIFFsound" and r.headers["content-type"] == "audio/wav"
-    monkeypatch.setattr(main.stylist, "speak", lambda text: None)
+    assert [json.loads(line) for line in r.text.splitlines()] == [{"to": 4}, {"sound": "c28="}, {"sound": "dW5k"}]
+    monkeypatch.setattr(main.stylist, "speak", lambda text: iter(()))
     assert client.post("/api/voice", json={"text": said["text"], "voice": said["voice"]}).status_code == 503
 
 
@@ -225,6 +226,8 @@ def test_photo_needs_consent_and_is_checked(client):
     r = client.post("/api/colour-analysis?consent=true", content=b"nope")
     assert r.status_code == 422 and "couldn't be read" in r.json()["detail"]
     assert client.post("/api/colour-analysis?consent=true", content=b"0" * (main.MAX_PHOTO + 1)).status_code == 413
+    assert client.post("/api/colour-analysis?consent=true&sizes=3,9", content=b"nope").status_code == 422  # sizes don't add up
+    assert client.post("/api/colour-analysis?consent=true&sizes=1,1,1,1", content=b"nope").status_code == 422  # three at most
 
 
 def test_photo_is_never_written_to_disk(client, monkeypatch):
@@ -240,3 +243,16 @@ def test_photo_is_never_written_to_disk(client, monkeypatch):
 def test_unknown_api_path_is_404_and_health_is_ok(client):
     assert client.get("/api/nothing").status_code == 404
     assert client.get("/api/health").json() == {"ok": True}
+
+
+def test_front_end_uses_no_missing_names_or_pictures():
+    """The thank-you page once broke because a constant it used had been removed."""
+    import pathlib
+    import re
+    static = pathlib.Path(main.__file__).parent / "static"
+    code = (static / "app.js").read_text(encoding="utf-8") + (static / "stage.js").read_text(encoding="utf-8")
+    used = set(re.findall(r"\$\{(?:[^{}`]*?[^\w.'\"`])?([A-Z][A-Z_]{2,})\b", code)) | set(re.findall(r"\b([A-Z][A-Z_]{2,})\.(?:map|filter|find)", code))
+    assert used and not [name for name in used if not re.search(rf"\b(?:const|let)\s+{name}\b", code)]
+    for sheet in (code, (static / "style.css").read_text(encoding="utf-8")):
+        for path in re.findall(r"img/[\w/-]+\.(?:jpg|webp|png|svg)", sheet):
+            assert (static / path).is_file(), path

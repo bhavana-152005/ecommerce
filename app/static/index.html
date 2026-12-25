@@ -18,41 +18,49 @@
   <a class="brand" href="/" aria-label="Bellevoix Couture home"><i class="crest"></i><b>Bellevoix</b></a>
   <button class="burger" id="burger" aria-expanded="false" aria-controls="nav"><span class="lines"></span>Menu</button>
   <nav id="nav">
+    <a href="/about">About</a>
     <a href="/shop">Collection</a>
     <a href="/colours">Find your colours</a>
-    <a href="/about">About</a>
     <a href="/account" id="who">Sign in</a>
   </nav>
-  <a href="/bag" id="bag-link" aria-label="Your bag, 0 items"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 8h14l1 13H4z"/><path d="M8.500 10V7a3.500 3.500 0 0 1 7 0v3"/></svg><span id="bag-count" aria-hidden="true">0</span></a>
+  <a href="/wishlist" id="wish-link" class="round" aria-label="Your wish list, 0 pieces" title="Wish list"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 20.500C5 15.400 3 12 3 8.800A4.800 4.800 0 0 1 12 6.500 4.800 4.800 0 0 1 21 8.800C21 12 19 15.400 12 20.500Z"/></svg><span id="wish-count" class="none" aria-hidden="true">0</span></a>
+  <a href="/bag" id="bag-link" aria-label="Your bag, 0 items"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 8h14l1 13H4z"/><path d="M8.500 10V7a3.500 3.500 0 0 1 7 0v3"/></svg><span id="bag-count" class="none" aria-hidden="true">0</span></a>
 </header>
 <main id="main" tabindex="-1"></main>
 <footer>
   <i class="logo" role="img" aria-label="Bellevoix Couture"></i>
   <nav aria-label="Footer">
-    <a href="/shop">Collection</a><a href="/colours">Find your colours</a><a href="/about">About</a>
+    <a href="/about">About</a><a href="/shop">Collection</a><a href="/colours">Find your colours</a><a href="/wishlist">Wish list</a>
     <a href="/privacy">Privacy policy</a><a href="/terms">Terms</a>
   </nav>
+  <div class="connect"><b class="script">Looking to develop this idea?</b>
+    <p>For more queries, connect with us at <a href="mailto:bhvngadde15@gmail.com?subject=Bellevoix%20Couture">bhvngadde15@gmail.com</a></p></div>
   <p>Bellevoix Couture is a portfolio demonstration. No payment is taken and nothing is shipped.</p>
 </footer>
 
 <button id="sol-open" aria-label="Ask Sol" aria-expanded="false" aria-controls="sol"><i class="sun"></i>Ask Sol</button>
 <section id="sol" aria-label="Sol, your stylist" hidden>
-  <div class="sol-head"><i class="sun"></i><div><b>Sol</b><small>Your Bellevoix stylist</small></div>
-    <button id="sol-voice" aria-pressed="true">Voice on</button><button id="sol-close" aria-label="Close chat">Close</button></div>
+  <div class="sol-head"><i class="sun"></i><div><b>Sol</b><small>Sunshine, Outfits &amp; Laughter</small></div>
+    <button id="sol-close" aria-label="Close chat">Close</button></div>
+  <div class="sol-bar"><label for="sol-lang">Language <select id="sol-lang"><option value="auto">Follow me</option></select></label><button id="sol-voice" aria-pressed="true">Voice on</button></div>
   <div id="sol-log" role="log" aria-live="polite"></div>
   <div id="sol-chips"></div>
   <form id="sol-form">
-    <button type="button" id="sol-photo" aria-label="Share a photo for colour analysis" title="Share a photo for colour analysis">
+    <button type="button" id="sol-photo" aria-label="Share a photo for colour analysis" title="Share a photo for colour analysis (optional)">
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg></button>
     <input type="file" id="sol-file" accept="image/*" hidden>
-    <input id="sol-text" maxlength="500" autocomplete="off" placeholder="Tell Sol the occasion or a colour" aria-label="Message to Sol">
+    <input id="sol-text" maxlength="500" autocomplete="off" placeholder="Say anything to Sol" aria-label="Message to Sol">
+    <button type="button" id="sol-mic" aria-label="Record a voice message" title="Record a voice message">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></svg></button>
     <button class="gold">Send</button>
   </form>
+  <div id="sol-rec" hidden><i></i><span role="status">Listening</span><button type="button" class="text" id="rec-stop">Cancel</button><button type="button" class="gold" id="rec-send">Done</button></div>
   <p id="sol-note"></p>
 </section>
 <dialog id="cart" aria-labelledby="cart-title"></dialog>
 <div id="toast" role="status"></div>
 <script src="/static/stage.js"></script>
+<script src="/static/premiere.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>
