@@ -38,7 +38,8 @@ orders, so they start their own copy of the shop with an empty database.
 | TC-09 | Functional | Guest fills a bag, joins, checks out | Order confirmed, bag emptied |
 | TC-10 | Functional | Checkout with a short phone number | Stays on step 1 |
 | TC-11 | Functional | Checkout with a wrong PIN code (two values) | Stays on step 2 |
-| TC-12 | Regression | Five pages at 390 px wide | No sideways scroll |
+| TC-15 | Functional | Tour the admin without a password, try to change a price and the settings | Every page opens, nothing is saved, no password form |
+| TC-12 | Regression | Six pages at 390 px wide | No sideways scroll |
 | TC-13 | Regression | Ask Sol in Telugu | He answers in Telugu |
 | TC-14 | Regression | Open five pages | No script errors |
 

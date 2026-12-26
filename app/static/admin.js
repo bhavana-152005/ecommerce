@@ -5,13 +5,14 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const money = n => new Intl.NumberFormat("en-IN", {style: "currency", currency: "INR", maximumFractionDigits: 0}).format(n);
 const short = n => n >= 1e7 ? `₹${+(n / 1e7).toFixed(1)}Cr` : n >= 1e5 ? `₹${+(n / 1e5).toFixed(1)}L` : n >= 1e3 ? `₹${+(n / 1e3).toFixed(1)}K` : `₹${n}`;
 const main = $("#main"), editor = $("#editor");
-let shop = null, span = 30, redraw = null;
+let shop = null, span = 30, redraw = null, tour = false; // the tour reads made-up orders and cannot save
 
 async function api(path, options = {}) {
+  if (tour && options.method) throw new Error("This is a view-only tour, so nothing was changed.");
   const {json, ...rest} = options;
   if (json) Object.assign(rest, {body: JSON.stringify(json), headers: {"Content-Type": "application/json"}});
   let r;
-  try { r = await fetch("/api/admin" + path, rest); }
+  try { r = await fetch((tour ? "/api/demo" : "/api/admin") + path, rest); }
   catch { throw new Error("The connection was lost. Please check your internet and try again."); }
   const data = r.status === 204 ? null : await r.json().catch(() => null);
   if (r.ok) return data;
@@ -27,14 +28,24 @@ function toast(text) {
   timer = setTimeout(() => $("#toast").classList.remove("on"), 3200);
 }
 
+const lookAround = `<p class="quiet">Visiting the project? See every page with made-up orders, no password needed.</p><button type="button" class="line" id="look">Take the view-only tour</button>`;
+function startTour() {
+  tour = true;
+  $("#tour").hidden = false;
+  $("#out").textContent = "Leave tour";
+  return show(first);
+}
 function signIn(note = "") {
-  $("#tabs").hidden = true;
+  tour = false;
+  $("#tour").hidden = $("#tabs").hidden = true;
+  $("#out").textContent = "Sign out";
   redraw = null;
   main.innerHTML = `<form class="signin"><h1>Sign in</h1><p class="quiet">${esc(note || "Sales, inventory, orders and settings in one place.")}</p>
     <input type="text" value="Bellevoix owner" autocomplete="username" hidden>
     <label for="password">Admin password<input id="password" type="password" autocomplete="current-password" required autofocus></label>
     <div class="ticked"><label><input type="checkbox" id="see"> Show password</label><label><input type="checkbox" id="stay"> Keep me signed in for 30 days</label></div>
-    <p class="error" role="alert"></p><button class="gold">Sign in</button></form>`;
+    <p class="error" role="alert"></p><button class="gold">Sign in</button>${lookAround}</form>`;
+  $("#look").onclick = startTour;
   $("#see").onchange = e => { $("#password").type = e.target.checked ? "text" : "password"; };
   $("form", main).onsubmit = async e => {
     e.preventDefault();
@@ -55,7 +66,8 @@ async function show(tab) {
   catch (err) { if (!$("#password")) main.innerHTML = `<p class="error" role="alert">${esc(err.message)}</p>`; }
 }
 $$("[data-tab]").forEach(b => b.onclick = () => show(b.dataset.tab));
-$("#out").onclick = async () => { await api("/logout", {method: "POST"}).catch(() => {}); signIn("You have signed out."); };
+$("#owner").onclick = () => signIn();
+$("#out").onclick = async () => { if (tour) return signIn(); await api("/logout", {method: "POST"}).catch(() => {}); signIn("You have signed out."); };
 addEventListener("resize", () => redraw?.());
 
 /* ---------- dashboard ---------- */
@@ -248,7 +260,7 @@ async function settings() {
       <fieldset><legend>Contact, at the foot of every page</legend><label>Email<input name="contact_email" type="email" maxlength="254" value="${esc(values.contact_email)}" required></label>
         ${words("contact_title", "Heading", 60)}${words("contact_text", "Words before the email", 140)}</fieldset>
       <p class="error" role="alert"></p><div class="row"><button class="gold">Save settings</button><button type="button" class="text" id="reset">Fill in the original settings</button></div></form>
-    <form id="secret"><fieldset><legend>Admin password</legend>
+    ${tour ? "" : `<form id="secret"><fieldset><legend>Admin password</legend>
       <p class="quiet">${own ? "You are using your own password." : "You are using the first password, from Render. Choose one you will remember."} Changing it signs out your other devices.</p>
       <input type="text" value="Bellevoix owner" autocomplete="username" hidden>
       <label>Current password<input name="current" type="password" autocomplete="current-password" required></label>
@@ -256,7 +268,7 @@ async function settings() {
       <label>New password again<input name="again" type="password" autocomplete="new-password" required></label>
       <div class="ticked"><label><input type="checkbox" id="see"> Show passwords</label></div></fieldset>
       <p class="error" role="alert"></p><div class="row"><button class="gold">Change password</button></div>
-      <p class="quiet">Forgotten it? Give ADMIN_PASSWORD a new value in Render and sign in with that.</p></form></div>`;
+      <p class="quiet">Forgotten it? Give ADMIN_PASSWORD a new value in Render and sign in with that.</p></form>`}</div>`;
   const site = $("#site"), secret = $("#secret");
   site.onchange = () => { document.documentElement.dataset.theme = site.theme.value; };
   $("#reset").onclick = () => { for (const [k, v] of Object.entries(defaults)) site[k].value = v; site.onchange(); toast("Original settings filled in. Press Save to use them."); };
@@ -268,6 +280,7 @@ async function settings() {
     catch (err) { $(".error", site).textContent = err.message; }
     $(".gold", site).disabled = false;
   };
+  if (!secret) return;
   $("#see").onchange = e => { $$("[autocomplete$=password]", secret).forEach(i => { i.type = e.target.checked ? "text" : "password"; }); };
   secret.onsubmit = async e => {
     e.preventDefault();
@@ -281,8 +294,9 @@ async function settings() {
 
 (async () => {
   try {
+    if (new URLSearchParams(location.search).has("tour")) return await startTour();
     const s = await api("/session");
-    if (!s.open) main.innerHTML = `<div class="signin"><h1>The portal is closed</h1><p>To open it, set <b>ADMIN_PASSWORD</b> (12 characters or more) in the site’s settings, then reload this page.</p></div>`;
+    if (!s.open) main.innerHTML = `<div class="signin"><h1>The portal is closed</h1><p>To open it, set <b>ADMIN_PASSWORD</b> (12 characters or more) in the site’s settings, then reload this page.</p>${lookAround}</div>`, $("#look").onclick = startTour;
     else if (s.signed_in) await show(first);
     else signIn();
   } catch (err) { signIn(err.message); }

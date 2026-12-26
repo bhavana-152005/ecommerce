@@ -23,7 +23,7 @@ from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import admin, colour, google, languages, mailer, mirror, settings, stylist
+from . import admin, colour, google, languages, mailer, mirror, settings, stylist, tour
 from .catalogue import PRODUCTS
 from .db import (BagItem, Base, Order, OrderItem, Photo, Product, SessionLocal, User,
                  Visit, engine, now)
@@ -49,6 +49,7 @@ async def lifespan(_):
 
 app = FastAPI(title="Bellevoix Couture", lifespan=lifespan)
 app.include_router(admin.router)
+app.include_router(tour.router)
 
 
 @app.middleware("http")

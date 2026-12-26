@@ -147,10 +147,14 @@ def logout(response: Response):
 
 
 # ---------- settings ----------
+def choices(db: Session) -> dict:
+    return {"values": settings.read(db), "defaults": settings.DEFAULTS,
+            "themes": [{"id": k, "name": name, "colours": [a, b, "#cfa85a"]} for k, (name, a, b) in settings.THEMES.items()]}
+
+
 @inside.get("/settings")
 def get_settings(db: Session = Depends(get_db)):
-    return {"values": settings.read(db), "defaults": settings.DEFAULTS, "own_password": _own(_first()) is not None,
-            "themes": [{"id": k, "name": name, "colours": [a, b, "#cfa85a"]} for k, (name, a, b) in settings.THEMES.items()]}
+    return {**choices(db), "own_password": _own(_first()) is not None}
 
 
 @inside.put("/settings")
@@ -174,19 +178,16 @@ def change_password(data: NewPassword, response: Response, db: Session = Depends
 
 
 # ---------- sales ----------
-@inside.get("/sales")
-def sales(days: int = 30, db: Session = Depends(get_db)):
+def tally(orders, kinds: dict, days: int, all_orders: int, low) -> dict:
     """Totals, daily sales and best sellers. Cancelled orders are not counted as sales."""
     if days not in (7, 30, 90):
         raise HTTPException(422, "Choose 7, 30 or 90 days.")
     today = now().astimezone(INDIA).date()
     first = today - timedelta(days=days - 1)
-    since = now() - timedelta(days=days * 2 + 1)
-    kinds = dict(db.execute(select(Product.id, Product.category)).all())
     daily = {first + timedelta(days=i): [0, 0] for i in range(days)}
     pieces, categories = defaultdict(lambda: [0, 0]), defaultdict(int)
     current, before, cancelled = [0, 0, 0], [0, 0], 0
-    for o in db.scalars(select(Order).where(Order.created_at >= since)):
+    for o in orders:
         made = o.created_at if o.created_at.tzinfo else o.created_at.replace(tzinfo=timezone.utc)
         day = made.astimezone(INDIA).date()
         if o.status == "Cancelled":
@@ -205,15 +206,22 @@ def sales(days: int = 30, db: Session = Depends(get_db)):
         elif day >= first - timedelta(days=days):
             before[0] += 1
             before[1] += o.total
-    stock = db.execute(select(Product.name, Product.stock).where(Product.hidden.is_(False), Product.stock < LOW)
-                       .order_by(Product.stock, Product.name)).all()
     return {"orders": current[0], "sales": current[1], "items": current[2], "cancelled": cancelled,
             "before": {"orders": before[0], "sales": before[1]},
-            "all_orders": db.scalar(select(func.count()).select_from(Order)),
+            "all_orders": all_orders,
             "daily": [{"date": d.isoformat(), "orders": n, "sales": s} for d, (n, s) in sorted(daily.items())],
             "best": [{"name": n, "quantity": q, "sales": s} for n, (q, s) in sorted(pieces.items(), key=lambda p: (-p[1][0], -p[1][1]))[:8]],
             "categories": [{"name": n, "sales": s} for n, s in sorted(categories.items(), key=lambda c: -c[1])],
-            "low": [{"name": n, "stock": s} for n, s in stock]}
+            "low": [{"name": n, "stock": s} for n, s in low]}
+
+
+@inside.get("/sales")
+def sales(days: int = 30, db: Session = Depends(get_db)):
+    since = now() - timedelta(days=min(days, 90) * 2 + 1)
+    low = db.execute(select(Product.name, Product.stock).where(Product.hidden.is_(False), Product.stock < LOW)
+                     .order_by(Product.stock, Product.name)).all()
+    return tally(db.scalars(select(Order).where(Order.created_at >= since)), dict(db.execute(select(Product.id, Product.category)).all()),
+                 days, db.scalar(select(func.count()).select_from(Order)), low)
 
 
 # ---------- inventory ----------
@@ -263,11 +271,14 @@ def drop_photo(db: Session, image: str):
         db.execute(delete(Photo).where(Photo.id == found[1]))
 
 
-@inside.get("/pieces")
-def pieces(db: Session = Depends(get_db)):
-    rows = db.scalars(select(Product).order_by(Product.position))
+def shelf(rows) -> dict:
     return {"pieces": [view(p) for p in rows], "categories": list(CATEGORIES), "occasions": list(OCCASIONS), "low": LOW,
             "colours": {c.title(): value[0] for c, value in COLOURS.items()}}
+
+
+@inside.get("/pieces")
+def pieces(db: Session = Depends(get_db)):
+    return shelf(db.scalars(select(Product).order_by(Product.position)))
 
 
 @inside.post("/pieces", status_code=201)
@@ -363,14 +374,17 @@ class Step(BaseModel):
     status: Literal[STEPS]
 
 
+def ticket(o: Order, email: str) -> dict:
+    return {"id": o.id, "status": o.status, "total": o.total, "created_at": o.created_at.isoformat(), "email": email,
+            "recipient": o.recipient, "phone": o.phone, "address": o.address, "delivery": o.delivery,
+            "items": [{"name": i.name, "size": i.size, "quantity": i.quantity} for i in o.items]}
+
+
 @inside.get("/orders")
 def orders(db: Session = Depends(get_db)):
     rows = db.execute(select(Order, User.email).join(User, User.id == Order.user_id)
                       .order_by(Order.created_at.desc()).limit(200)).all()
-    return {"steps": STEPS, "orders": [
-        {"id": o.id, "status": o.status, "total": o.total, "created_at": o.created_at.isoformat(), "email": email,
-         "recipient": o.recipient, "phone": o.phone, "address": o.address, "delivery": o.delivery,
-         "items": [{"name": i.name, "size": i.size, "quantity": i.quantity} for i in o.items]} for o, email in rows]}
+    return {"steps": STEPS, "orders": [ticket(o, email) for o, email in rows]}
 
 
 @inside.patch("/orders/{order_id}")

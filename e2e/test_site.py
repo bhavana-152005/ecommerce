@@ -84,9 +84,31 @@ def test_the_owner_changes_the_theme_and_the_shop_follows(browser, site):
     page.text("#toast", "Settings saved")
 
 
+@pytest.mark.functional
+def test_a_visitor_can_tour_the_admin_but_not_change_it(browser, site):
+    page = Owner(browser, site).open("/")
+    page.click("footer a[href='/admin?tour']")
+    page.text("#tour", "View-only tour")
+    page.get(".stats")
+    page.click("[data-tab=orders]")
+    page.text("main .ticket", "Sample customer")
+    page.click("[data-tab=inventory]")
+    before = page.get("tbody [data-field=price]").get_attribute("value")
+    page.get("tbody [data-field=price]").send_keys("1\n")  # not cleared first: that alone redraws the row
+    page.text("#toast", "nothing was changed")
+    assert page.get("tbody [data-field=price]").get_attribute("value") == before
+    page.click("[data-tab=settings]")
+    page.get("#site")
+    assert not page.all("#secret")
+    page.click("#site button.gold")
+    page.text("#site .error", "nothing was changed")
+    page.click("#out")
+    page.get("#password")
+
+
 # ---------- regression ----------
 @pytest.mark.regression
-@pytest.mark.parametrize("path", ["/", "/shop", "/colours", "/account", "/settings"])
+@pytest.mark.parametrize("path", ["/", "/shop", "/colours", "/account", "/settings", "/admin?tour"])
 def test_no_sideways_scroll_on_a_phone(browser, site, path):
     browser.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 844, "deviceScaleFactor": 1, "mobile": True})
     try:

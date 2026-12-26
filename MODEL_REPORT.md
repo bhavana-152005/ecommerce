@@ -15,7 +15,7 @@ Measured on 24 and 25 December 2026, on a local copy, before the first public re
 | Colour analysis, mild light | Same season: one photo; with quick answers; with two photos and answers | 90%; 94%; 97% |
 | Colour analysis, strong lamps | Same season: one photo; two photos; three photos | 77%; 87%; 95% |
 | Tap a mark | Added marks of a known kind named correctly, on plain skin; at every place tried | 92% (191 of 207); 78% (294 of 378) |
-| Whole site | Automated tests passed | 385 of 385, and 19 of 19 in a real browser |
+| Whole site | Automated tests passed | 391 of 391, and 21 of 21 in a real browser |
 
 **95% is reached** for the season only with a second photo in ordinary light, or three photos under strong lamps. It is **not reached** for
 Sol's free conversation, with or without Gemini.
@@ -182,8 +182,8 @@ disagreed by more than the change in light being corrected, so it would have mad
 
 | Check | Result |
 |---|---|
-| Browser tests with Selenium | 19 passed: 4 smoke, 8 functional, 7 regression |
-| Automated tests | 385 passed: 16 for the owner's settings, 209 for Sol, style and colour, 68 for languages and voice messages, 29 for the newest features, 27 for the shop, 26 for the admin portal, 10 for Google sign-in |
+| Browser tests with Selenium | 21 passed: 4 smoke, 9 functional, 8 regression |
+| Automated tests | 391 passed: 16 for the owner's settings, 6 for the view-only admin tour, 209 for Sol, style and colour, 68 for languages and voice messages, 29 for the newest features, 27 for the shop, 26 for the admin portal, 10 for Google sign-in |
 | Full purchase in a browser | Worked on desktop and phone, with the correct total |
 | Pages and pictures | 145 of 145 loaded |
 | New dress added in the admin portal | Appeared first in the shop straight away |
