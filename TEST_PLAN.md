@@ -50,6 +50,7 @@ orders, so they start their own copy of the shop with an empty database.
 | "Continue with Google" stopped with `redirect_uri_mismatch` | The return address was missing from the Google client | Setting up the client; `tests/test_google.py` covers the rest of the sign-in |
 | Sol's words ran ahead of his voice in Indian languages | The old voice gave no word timing | The voice stream test in `tests/test_store.py` |
 | Gold text on the emerald theme was slightly too faint (4.49 to 1) | Background a little too light | Contrast test for every theme in `tests/test_settings.py` |
+| A returning visitor saw the old admin page after an update | The browser reused its saved copy of the script | The address check in `tests/test_settings.py` |
 
 ## Not covered
 

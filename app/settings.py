@@ -4,6 +4,7 @@ Each value is one row in the settings table. A value that was never changed, or 
 has no row and uses the default here. Pages are filled in on the server, so a visitor
 never sees the old theme flash past first.
 """
+import hashlib
 import re
 from functools import lru_cache
 from html import escape
@@ -70,7 +71,10 @@ def write(db: Session, site: Site) -> dict:
 
 @lru_cache
 def _page(name: str) -> str:
-    return (STATIC / name).read_text(encoding="utf-8")
+    """Scripts and styles get a mark of their contents, so a returning visitor never runs an old one with a new page."""
+    def marked(found):
+        return f"{found[0]}?v={hashlib.sha256((STATIC / found[1]).read_bytes()).hexdigest()[:10]}"
+    return re.sub(r"/static/([\w-]+\.(?:js|css))", marked, (STATIC / name).read_text(encoding="utf-8"))
 
 
 def render(name: str, db: Session) -> str:

@@ -31,6 +31,9 @@ def clean():
 def test_pages_start_with_the_defaults(client):
     home = client.get("/").text
     assert 'data-theme="aubergine"' in home and "mailto:bhvngadde15@gmail.com" in home and "{{" not in home
+    for page, name in ((home, "app.js"), (home, "style.css"), (client.get("/admin").text, "admin.js")):
+        link = re.search(rf"/static/{re.escape(name)}\?v=[0-9a-f]{{10}}", page)
+        assert link and client.get(link[0]).status_code == 200  # a changed file gets a new address
     assert 'href="/settings"' in home and "{{" not in client.get("/settings").text
 
 
