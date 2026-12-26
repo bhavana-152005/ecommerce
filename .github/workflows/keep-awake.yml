@@ -1,0 +1,25 @@
+name: Keep awake
+
+# Render's free plan puts the site to sleep after 15 quiet minutes. This visits it every 10 minutes
+# from 9:05 am to 8:55 pm in India (UTC+5:30). Nights are left out on purpose: the free hours are
+# limited and shared by every free service in the Render workspace.
+on:
+  schedule:
+    - cron: "35,45,55 3 * * *"
+    - cron: "5,15,25,35,45,55 4-14 * * *"
+    - cron: "5,15,25 15 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: keep-awake
+  cancel-in-progress: true
+
+jobs:
+  visit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Visit the site, waiting if it is still waking up
+        run: curl --fail --silent --show-error --max-time 60 --retry 6 --retry-delay 10 --retry-all-errors https://bellevoix-couture.onrender.com/api/health
